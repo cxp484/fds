@@ -887,6 +887,7 @@ INTEGER :: UIIDIM
 INTEGER :: NLAMBDAT               !< Number of wavelength subdivisions
 
 LOGICAL :: WIDE_BAND_MODEL        !< Non-gray gas, wide band model
+LOGICAL :: FSCK_MODEL=.FALSE.     !< V4 full-spectrum correlated-k model
 LOGICAL :: WSGG_MODEL             !< Weighted Sum of Gray Gas model
 
 END MODULE RADCONS

@@ -57,6 +57,59 @@ add_executable(fds
 )
 target_include_directories(fds PRIVATE .)
 
+# Compile the FSCK modules once so FDS and the comparison tool share the same ABI.
+add_library(fsck_core STATIC Source/fsck.f90)
+set_target_properties(fsck_core PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fsck_modules")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fsck_modules")
+target_include_directories(fsck_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/fsck_modules")
+target_link_libraries(fds PRIVATE fsck_core)
+add_executable(fsck_compare EXCLUDE_FROM_ALL Utilities/FSCK/compare_backends.f90)
+target_link_libraries(fsck_compare PRIVATE fsck_core)
+add_executable(fsck_check_timers EXCLUDE_FROM_ALL Utilities/FSCK/check_timers.f90)
+target_link_libraries(fsck_check_timers PRIVATE fsck_core)
+add_executable(fsck_probe_models EXCLUDE_FROM_ALL Utilities/FSCK/probe_models.f90)
+target_link_libraries(fsck_probe_models PRIVATE fsck_core)
+add_executable(fsck_check_boundary_batches EXCLUDE_FROM_ALL Utilities/FSCK/check_boundary_batches.f90)
+target_link_libraries(fsck_check_boundary_batches PRIVATE fsck_core)
+set_target_properties(fsck_compare PROPERTIES Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fsck_compare_modules")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fsck_compare_modules")
+target_include_directories(fsck_compare PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fsck_compare_modules")
+set_source_files_properties(Source/fsck.f90 PROPERTIES Fortran_PREPROCESS ON)
+
+# Optional NN inference uses ONNX Runtime.
+set(ONNXRUNTIME_HOME "$ENV{ONNXRUNTIME_HOME}" CACHE PATH "ONNX Runtime SDK root")
+# Compatibility with earlier FSCK build commands.
+set(FSCK_ONNXRUNTIME_ROOT "" CACHE PATH "Deprecated alias for ONNXRUNTIME_HOME")
+if(NOT ONNXRUNTIME_HOME AND FSCK_ONNXRUNTIME_ROOT)
+    set(ONNXRUNTIME_HOME "${FSCK_ONNXRUNTIME_ROOT}")
+endif()
+if(ONNXRUNTIME_HOME)
+    enable_language(CXX)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_path(FSCK_ORT_INCLUDE onnxruntime_cxx_api.h PATHS "${ONNXRUNTIME_HOME}/include" NO_DEFAULT_PATH REQUIRED)
+    find_library(FSCK_ORT_LIBRARY onnxruntime PATHS "${ONNXRUNTIME_HOME}/lib" NO_DEFAULT_PATH REQUIRED)
+    set(FSCK_MODEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/NN_Models/fsck")
+    set(FSCK_EMBEDDED_HEADER "${CMAKE_CURRENT_BINARY_DIR}/fsck_embedded_models.h")
+    add_custom_command(OUTPUT "${FSCK_EMBEDDED_HEADER}"
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/FSCK/embed_models.py"
+                --model-dir "${FSCK_MODEL_DIR}" --output "${FSCK_EMBEDDED_HEADER}"
+        DEPENDS Utilities/FSCK/embed_models.py
+                "${FSCK_MODEL_DIR}/fsck_model_v1.onnx" "${FSCK_MODEL_DIR}/fsck_model_v2.onnx"
+                "${FSCK_MODEL_DIR}/fsck_model_v3.onnx" "${FSCK_MODEL_DIR}/fsck_model_v4.onnx"
+        VERBATIM)
+    add_library(fsck_onnx STATIC Source/fsck_onnx.cpp "${FSCK_EMBEDDED_HEADER}")
+    target_compile_features(fsck_onnx PRIVATE cxx_std_17)
+    target_include_directories(fsck_onnx PRIVATE "${FSCK_ORT_INCLUDE}" "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(fsck_onnx PUBLIC "${FSCK_ORT_LIBRARY}")
+    target_link_libraries(fsck_core PUBLIC fsck_onnx)
+    target_compile_definitions(fsck_core PRIVATE WITH_ONNX_RUNTIME)
+    add_executable(fsck_check_fixed_pressure EXCLUDE_FROM_ALL Utilities/FSCK/check_fixed_pressure.f90)
+    target_link_libraries(fsck_check_fixed_pressure PRIVATE fsck_core)
+    add_executable(fsck_check_batch_inference EXCLUDE_FROM_ALL Utilities/FSCK/check_batch_inference.f90)
+    target_link_libraries(fsck_check_batch_inference PRIVATE fsck_core)
+endif()
+
+
 # Get various properties about the time and git revision. These can be
 # overridden which is important for building in situations where we don't have
 # the git repo.

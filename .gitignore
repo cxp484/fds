@@ -114,3 +114,5 @@ Build/cmakeb/
 # Ignore everything under such directories
 *UNTRACKED*/**
 
+# Generated embedded FSCK models
+fsck_embedded_models.h
