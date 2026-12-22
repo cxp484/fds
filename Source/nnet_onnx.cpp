@@ -63,7 +63,7 @@ extern "C" int nnet_onnx_create_embedded(const char *model_name,
   *output_count = 0;
   *output_scale_to_fds = 1.0f;
 
-  if (std::strcmp(model_name, "radcal_pl10/radcal_pl10_v2") != 0) {
+  if (std::strcmp(model_name, "radcal_pl10/radcal_pl10_v1") != 0) {
     set_error(error_message, error_length, "Requested neural-network model is not embedded in this executable.");
     return 1;
   }
@@ -76,8 +76,8 @@ extern "C" int nnet_onnx_create_embedded(const char *model_name,
     wrapper->options.SetIntraOpNumThreads(1);
     wrapper->options.SetInterOpNumThreads(1);
     wrapper->options.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
-    wrapper->session = std::make_unique<Ort::Session>(wrapper->environment, radcal_pl10_v2_onnx,
-                                                       static_cast<std::size_t>(radcal_pl10_v2_onnx_len), wrapper->options);
+    wrapper->session = std::make_unique<Ort::Session>(wrapper->environment, radcal_pl10_v1_onnx,
+                                                       static_cast<std::size_t>(radcal_pl10_v1_onnx_len), wrapper->options);
     get_dimensions(*wrapper->session, wrapper->input_count, wrapper->output_count);
 
     Ort::AllocatorWithDefaultOptions allocator;
@@ -85,7 +85,7 @@ extern "C" int nnet_onnx_create_embedded(const char *model_name,
     wrapper->output_name = wrapper->session->GetOutputNameAllocated(0, allocator).get();
     *input_count = wrapper->input_count;
     *output_count = wrapper->output_count;
-    *output_scale_to_fds = 1.0f;  // PL10 v2 emits ln(kappa in cm^-1); radi.f90 converts to m^-1.
+    *output_scale_to_fds = 1.0f;  // PL10 v1 emits ln(kappa in cm^-1); radi.f90 converts to m^-1.
     *session_handle = wrapper.release();
     return 0;
   } catch (const std::exception &error) {
