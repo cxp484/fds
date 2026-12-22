@@ -4,10 +4,10 @@
 !!$
 !!$                     COPYRIGHT (C) 2015 MICHAEL F. MODEST
 !!$
-!!$                           SCHOOL OF ENGINEERING                      
+!!$                           SCHOOL OF ENGINEERING
 !!$                      UNIVERSITY OF CALIFORNIA AT MERCED
 !!$
-!!$	License: 
+!!$	License:
 !!$		This file is a part of SRCS.
 !!$		Used for non-commercial purposes only.
 !!$		Not to be distributed without the permission of the copyright holder
@@ -229,8 +229,8 @@ subroutine get_ka(Mix_Info,Tref,gq,wq,k,a)
 !~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 implicit none
-  
-  TYPE(GasMixInfo),INTENT(IN) :: Mix_Info ! Local mixture information  
+
+  TYPE(GasMixInfo),INTENT(IN) :: Mix_Info ! Local mixture information
   real(8),intent(in) :: Tref ! reference temperature
   real(8),dimension(Nq),intent(in) :: gq,wq !quadrature points
   real(8),dimension(Nq),intent(out) :: k,a ! k-values and a-values
@@ -255,8 +255,8 @@ subroutine get_k(Mix_Info,Tref,k)
 !~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 implicit none
-  
-  TYPE(GasMixInfo),INTENT(IN) :: Mix_Info ! Local mixture information  
+
+  TYPE(GasMixInfo),INTENT(IN) :: Mix_Info ! Local mixture information
   real(8),intent(in) :: Tref ! reference temperature
   real(8),dimension(Nq),intent(out) :: k ! k-values
 
@@ -266,7 +266,7 @@ implicit none
   integer :: grid(Ndm,2),lp(Ndm)
   real(8) :: coef(Ndm)
   INTEGER(INT64) :: TIMER_TICK
-    
+
   CALL FSCK_TIMER_START(TIMER_TICK)
   ! initialization of output data
   k=0.d0; grid=0; coef=0.d0
@@ -408,7 +408,7 @@ implicit none
   else
     valmin=fvmin
   endif
-    
+
   if (val<=valmin) then
     id=1
   else
@@ -469,10 +469,10 @@ end subroutine detmID
 !!$
 !!$                     COPYRIGHT (C) 2013 MICHAEL F. MODEST
 !!$
-!!$                           SCHOOL OF ENGINEERING                      
+!!$                           SCHOOL OF ENGINEERING
 !!$                      UNIVERSITY OF CALIFORNIA AT MERCED
 !!$
-!!$	License: 
+!!$	License:
 !!$		This file is a part of SRCS.
 !!$		Used for non-commercial purposes only.
 !!$		Not to be distributed without the permission of the copyright holder
@@ -552,10 +552,10 @@ END SUBROUTINE gaucheb2
 !!$
 !!$                     COPYRIGHT (C) 2015 MICHAEL F. MODEST
 !!$
-!!$                           SCHOOL OF ENGINEERING                      
+!!$                           SCHOOL OF ENGINEERING
 !!$                      UNIVERSITY OF CALIFORNIA AT MERCED
 !!$
-!!$	License: 
+!!$	License:
 !!$		This file is a part of SRCS.
 !!$		Used for non-commercial purposes only.
 !!$		Not to be distributed without the permission of the copyright holder
@@ -575,7 +575,7 @@ SUBROUTINE k_interp(nxy ,xx,yy, ni, xi,yi )
 
  ibgn=1
  DO iq= 1, ni
-    
+
     ! constant extrapolate
     IF (xi(iq) < xx(1)) THEN
       yi(iq) = yy(1); cycle
@@ -620,7 +620,7 @@ SUBROUTINE a_interp(nxy ,xx,yy, ni, xi,yi )
 
  ibgn=1
  DO iq= 1, ni
-    
+
     ! constant extrapolate
     IF (xi(iq) < xx(1)) THEN
       yi(iq) = yy(1); cycle
@@ -660,17 +660,17 @@ end subroutine
 !!$
 !!$                     COPYRIGHT (C) 2013 MICHAEL F. MODEST
 !!$
-!!$                           SCHOOL OF ENGINEERING                      
+!!$                           SCHOOL OF ENGINEERING
 !!$                      UNIVERSITY OF CALIFORNIA AT MERCED
 !!$
-!!$	License: 
+!!$	License:
 !!$		This file is a part of SRCS.
 !!$		Used for non-commercial purposes only.
 !!$		Not to be distributed without the permission of the copyright holder
 !!$
 !!$**********************************************************************************
 
-subroutine linearInterpMono(nxy, xx, yy, ni, xi, yi) 
+subroutine linearInterpMono(nxy, xx, yy, ni, xi, yi)
 ! simple linear interpolation using closest points
 ! constant value for extrapolation
 ! assume xx and xi are monotonically increasing
@@ -679,30 +679,30 @@ subroutine linearInterpMono(nxy, xx, yy, ni, xi, yi)
 ! (2) xi is also assumed to be in ascendant order, which improves search
 !     speed
 ! (3) Constant extrapolation using two boundary values.
-integer, intent(in) :: nxy, ni 
+integer, intent(in) :: nxy, ni
 integer, parameter :: dp = kind(1.d0)
 real(dp), dimension(nxy), intent(in) :: xx, yy
 real(dp), dimension(ni), intent(in) :: xi
 real(dp), dimension(ni), intent(out) :: yi
-integer :: i, n 
+integer :: i, n
 n = 1
-loopi:do i = 1, ni 
+loopi:do i = 1, ni
   do while (xi(i).ge.xx(n))
     ! xi(i) is not in interval xx(n-1) to xx(n)
     n = n + 1 ! then move to next interval
     if (n .gt. nxy) then ! xi(i) is larger than the largest xx
       ! out of bound and use constant value
-      yi(i:ni) = yy(nxy) 
+      yi(i:ni) = yy(nxy)
       exit loopi ! no need to perform further calculation
-    end if  
-  end do  
+    end if
+  end do
   ! now xi(i) is between xx(n-1) and xx(n), except xi(i) is smaller than xx(1)
-  if (n.eq.1) then 
+  if (n.eq.1) then
     ! xi(i) is smaller than the smallest of xx
-    yi(i) = yy(1) 
-  else 
+    yi(i) = yy(1)
+  else
     yi(i) = yy(n)+(yy(n-1)-yy(n))*(xi(i)-xx(n))/(xx(n-1)-xx(n))
-  end if  
+  end if
 end do loopi
 end subroutine linearInterpMono
 
@@ -733,10 +733,10 @@ end subroutine
 !!$
 !!$                     COPYRIGHT (C) 2013 MICHAEL F. MODEST
 !!$
-!!$                           SCHOOL OF ENGINEERING                      
+!!$                           SCHOOL OF ENGINEERING
 !!$                      UNIVERSITY OF CALIFORNIA AT MERCED
 !!$
-!!$	License: 
+!!$	License:
 !!$		This file is a part of SRCS.
 !!$		Used for non-commercial purposes only.
 !!$		Not to be distributed without the permission of the copyright holder
