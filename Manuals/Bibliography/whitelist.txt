@@ -258,6 +258,7 @@ DECANE
 DELKDELT
 DEP
 DEVC
+DFSEM
 DIALUMINUM
 DIBORANE
 DIBORON
@@ -1782,6 +1783,8 @@ mbar
 mcc
 mentaires
 methacrylate
+methylcyclohexane
+methylhexane
 mj
 mms
 mmsMom

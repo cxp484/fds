@@ -34,8 +34,9 @@ extern "C" int fds_fsck_onnx_open(const char *path, void **handle, char *error, 
   *handle=nullptr;
   try {
     auto s=std::make_unique<Session>();
-    s->use_pava=std::strcmp(path,"fsck/fsck_model_v1")==0 ||
-                std::filesystem::u8path(path).filename()=="fsck_model_v1.onnx";
+    // NN1: unconstrained. NN2: native monotonic graph. NN3: NN1 weights plus PAVA.
+    s->use_pava=std::strcmp(path,"fsck/fsck_model_v3")==0 ||
+                std::filesystem::u8path(path).filename()=="fsck_model_v3.onnx";
     s->options.SetIntraOpNumThreads(1);
     // The named models are embedded at build time, as in radcal_NN.
     const unsigned char *bytes=nullptr;
@@ -46,8 +47,6 @@ extern "C" int fds_fsck_onnx_open(const char *path, void **handle, char *error, 
       bytes=fsck_model_v2_onnx; length=sizeof(fsck_model_v2_onnx);
     } else if (std::strcmp(path,"fsck/fsck_model_v3")==0) {
       bytes=fsck_model_v3_onnx; length=sizeof(fsck_model_v3_onnx);
-    } else if (std::strcmp(path,"fsck/fsck_model_v4")==0) {
-      bytes=fsck_model_v4_onnx; length=sizeof(fsck_model_v4_onnx);
     }
     if (bytes) {
       s->model=std::make_unique<Ort::Session>(s->env,bytes,length,s->options);
@@ -55,7 +54,7 @@ extern "C" int fds_fsck_onnx_open(const char *path, void **handle, char *error, 
       // Explicit .onnx paths retain support for replacement/exported models.
       const std::string filename(path);
       if (filename.size()<5 || filename.substr(filename.size()-5)!=".onnx")
-        throw std::runtime_error("Unknown FSCK model name; use fsck/fsck_model_v1, fsck/fsck_model_v2, fsck/fsck_model_v3, or fsck/fsck_model_v4");
+        throw std::runtime_error("Unknown FSCK model name; use fsck/fsck_model_v1, fsck/fsck_model_v2, or fsck/fsck_model_v3");
 #ifdef _WIN32
       std::wstring wide=std::filesystem::u8path(path).wstring();
       s->model=std::make_unique<Ort::Session>(s->env,wide.c_str(),s->options);

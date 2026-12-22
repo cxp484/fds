@@ -109,7 +109,6 @@ INTEGER, PARAMETER :: PYROLYSIS_SURFACE_OXIDATION=5    !< Flag for ML\%PYROLYSIS
 
 INTEGER, PARAMETER :: ATMOSPHERIC_PROFILE=1            !< Flag for SF\%PROFILE
 INTEGER, PARAMETER :: PARABOLIC_PROFILE=2              !< Flag for SF\%PROFILE
-INTEGER, PARAMETER :: BOUNDARY_LAYER_PROFILE=3         !< Flag for SF\%PROFILE
 INTEGER, PARAMETER :: RAMP_PROFILE=4                   !< Flag for SF\%PROFILE
 
 INTEGER, PARAMETER :: CELL_CENTER=1                    !< Flag for OUTPUT_QUANTITY()\%CELL_POSITION
@@ -170,6 +169,7 @@ INTEGER :: CHAR_INDEX=0                    !< Index for MATL CHAR
 
 INTEGER :: STOP_STATUS=NO_STOP             !< Indicator of whether and why to stop the job
 INTEGER :: INPUT_FILE_LINE_NUMBER=0        !< Indicator of what line in the input file is being read
+INTEGER :: SMOKE3D_VERSION=1               !< Indicator of the format of the Smoke3d output files
 
 INTEGER :: RND_SEED=0                      !< User RANDOM_SEED
 
@@ -241,6 +241,7 @@ LOGICAL :: SPEC_RESTART=.FALSE.             !< Initialize tracked species field 
 LOGICAL :: PARTICLE_CFL=.FALSE.             !< Include particle velocity as a constraint on time step
 LOGICAL :: RTE_SOURCE_CORRECTION=.TRUE.     !< Apply a correction to the radiation source term to achieve desired rad fraction
 LOGICAL :: OBST_CREATED_OR_REMOVED=.FALSE.  !< An obstruction has just been created or removed and wall cells must be reassigned
+LOGICAL :: ANY_REMOVABLE_OBST=.TRUE.        !< Indicator that at least one obstruction in the domain is removable
 LOGICAL :: CHECK_REALIZABILITY=.FALSE.
 LOGICAL :: MIN_DEVICES_EXIST=.FALSE.
 LOGICAL :: MAX_DEVICES_EXIST=.FALSE.
@@ -280,6 +281,7 @@ LOGICAL :: STORE_LS_SPREAD_RATE=.FALSE.             !< Flag for outputting local
 LOGICAL :: TEST_NEW_CHAR_MODEL=.FALSE.              !< Flag to envoke new char model
 LOGICAL :: FLUX_LIMITER_MW_CORRECTION=.TRUE.        !< Flag for MW correction ensure consistent equation of state at face
 LOGICAL :: TEST_NEW_KSGS_MODEL=.FALSE.              !< Flag for new subgrid kinetic energy model from Pope model spectrum
+LOGICAL :: STOP_FILE_READ=.FALSE.                    !< Flag indicating a stop file has been read in
 
 INTEGER, ALLOCATABLE, DIMENSION(:) :: CHANGE_TIME_STEP_INDEX      !< Flag to indicate if a mesh needs to change time step
 INTEGER, ALLOCATABLE, DIMENSION(:) :: SETUP_PRESSURE_ZONES_INDEX  !< Flag to indicate if a mesh needs to keep searching for ZONEs
@@ -474,14 +476,31 @@ CHARACTER(LABEL_LENGTH) :: EXTINCTION_MODEL='null'
 
 LOGICAL, ALLOCATABLE, DIMENSION(:) :: RADIATION_COMPLETED  !< Indicates that the radiation field is completely updated
 
-LOGICAL :: RANDOMIZE_RADIATION_DIRECTIONS=.FALSE.          !< If TRUE, randomly rotate solid angles each full RTE solve
+LOGICAL :: RANDOM_ROTATION=.TRUE.                           !< If TRUE, randomly rotate solid angles each full RTE solve
+                                                            !< (default, except for 2D and cylindrical cases)
+LOGICAL :: RADIATION_AVERAGE=.FALSE.                        !< Apply filtered sources and matched boundary fluxes
+                                                            !< (default with RANDOM_ROTATION)
+CHARACTER(100) :: RADIATION_AVERAGE_OFF_REASON=''           !< Why the running average is off (written to the .out file)
+REAL(EB) :: RADIATION_SMOOTHING_FACTOR=0.99833_EB !< EXPONENTIAL filter: weight f of the previous mean, M=f*M+(1-f)*x
+REAL(EB) :: RADIATION_SMOOTHING_TIME=-1._EB       !< EXPONENTIAL filter: if >0, f=MAX(0,1-dt/time) (internal seconds)
+                                                   !< and overrides the factor
+LOGICAL :: DYNAMIC_RAD_AVERAGE=.FALSE.             !< EXPONENTIAL filter: keep the averaged total emission within DELTA of
+                                                   !< the current total emission (band), one weight for all meshes
+REAL(EB) :: DYNAMIC_RAD_AVERAGE_DELTA=0.05_EB      !< Allowed relative lag of the averaged total emission (band half-width)
+REAL(EB) :: RAD_DYNAMIC_WGT=-1._EB                 !< Weight of the current radiation update; <0: static weight only
+REAL(EB) :: RAD_DYNAMIC_E_MEAN=-1._EB              !< Averaged total emission (W, gas and solid surfaces); <0: not started
+REAL(EB) :: RAD_DYNAMIC_VAR=1._EB                  !< Sum of the squared sample weights of the average, 1/(effective
+                                                   !< number of radiation solves in the average)
 LOGICAL :: ALLOW_RANDOM_RADIATION_ROTATION=.FALSE.         !< A derived variable, to block random rotation fo cyl and 2d cases
 
 INTEGER :: NUMBER_SPECTRAL_BANDS=0                         !< Number of wavelength bands for rad solver (1 for gray gas)
 INTEGER :: NUMBER_RADIATION_ANGLES=0                       !< Number of solid angles over which radiation is solved
 INTEGER :: ANGLE_INCREMENT=0                               !< Indicates how many radiation angles are updated in one time step
 INTEGER :: RADIATION_ITERATIONS=1                          !< Number of times to repeat radiation solve in a single time step
+LOGICAL :: KBA_SWEEP=.TRUE.                                !< Pipeline each angle's sweep across meshes in upwind order (KBA)
+CHARACTER(100) :: KBA_SWEEP_OFF_REASON=''                  !< Why KBA_SWEEP is off (written to the .out file)
 INTEGER :: INITIAL_RADIATION_ITERATIONS                    !< Number of radiation solves before time stepping starts
+INTEGER :: RAD_DIFF_SCHEME=1                         !< FVM spatial differencing: 1=STEP, 2=DIAMOND, 3=EXPONENTIAL
 
 REAL(EB) :: RTE_SOURCE_CORRECTION_FACTOR=1._EB   !< Multiplicative factor used in correcting RTE source term
 REAL(EB) :: RAD_Q_SUM=0._EB   !< \f$ \sum_{ijk} \left( \chi_{\rm r} \dot{q}_{ijk}''' + \kappa_{ijk} U_{ijk} \right) V_{ijk} \f$
@@ -525,6 +544,7 @@ REAL(EB) :: PRESSURE_TOLERANCE=0._EB                             !< Error tolera
 REAL(EB) :: ITERATION_SUSPEND_FACTOR=0.95_EB                     !< If new velocity error is not this value of old, stop iteration
 REAL(EB), ALLOCATABLE, DIMENSION(:) :: VELOCITY_ERROR_MAX        !< Max velocity error of entire domain
 REAL(EB), ALLOCATABLE, DIMENSION(:) :: PRESSURE_ERROR_MAX        !< Max pressure error of entire domain
+REAL(EB) :: GLOBAL_VELOCITY_ERROR_MAX=0._EB                      !< Live global max velocity error (per-mesh at diagnostics)
 INTEGER, ALLOCATABLE, DIMENSION(:,:) :: VELOCITY_ERROR_MAX_LOC   !< Indices of max velocity error
 INTEGER, ALLOCATABLE, DIMENSION(:,:) :: PRESSURE_ERROR_MAX_LOC   !< Indices of max pressure error
 INTEGER :: PRESSURE_ITERATIONS=0                                 !< Counter for pressure iterations
@@ -615,7 +635,7 @@ REAL(EB), ALLOCATABLE, DIMENSION(:) :: DSUM,USUM,PSUM
 INTEGER :: LEVEL_SET_MODE=0               !< Indicator of the type of level set calculation to be done
 LOGICAL :: LEVEL_SET_COUPLED_FIRE=.TRUE.  !< Indicator for fire and wind level set coupling
 LOGICAL :: LEVEL_SET_COUPLED_WIND=.TRUE.  !< Indicator for fire and wind level set coupling
-LOGICAL :: LEVEL_SET_ELLIPSE=.TRUE.       !< Placeholder for future level set spread formulations
+INTEGER :: LEVEL_SET_PROJECTION_INDEX=1   !< Level set projection: 1 for Richards/FARSITE ellipse, 2 for WRF-like vector
 
 ! Parameters for Terrain and Wind simulation needs
 
@@ -696,7 +716,6 @@ LOGICAL :: CC_IBM=.FALSE.
 LOGICAL :: GLMAT_VERBOSE=.FALSE.
 LOGICAL :: PRES_ON_WHOLE_DOMAIN=.TRUE.
 LOGICAL :: CC_ONLY_IBEDGES_FLAG=.TRUE.
-LOGICAL :: ONE_UNKH_PER_CUTCELL=.FALSE.
 LOGICAL :: ONE_CC_PER_CARTESIAN_CELL=.TRUE.
 
 ! Threshold factor for volume of cut-cells respect to volume of Cartesian cells:
@@ -705,6 +724,12 @@ REAL(EB), PARAMETER :: DEFAULT_VOLFRAC_LINK = 0.5_EB
 
 REAL(EB) :: CCVOL_LINK=0.95_EB
 LOGICAL  :: GET_CUTCELLS_VERBOSE=.FALSE.
+LOGICAL  :: CC_CV_H_PER_MEMBER=.TRUE.
+! Cross-mesh row reduce phase for main.f90 BEGIN/FINALIZE_FV_L2_ROWS(MODE).
+INTEGER, PARAMETER :: CC_FV_L2_THERMO=1, CC_FV_L2_CFLVN=2
+INTEGER, PARAMETER :: CC_FACE_ROLE_EXTERNAL=0, CC_FACE_ROLE_INTERNAL=1
+INTEGER, PARAMETER :: CC_FACE_KIND_GAS=0, CC_FACE_KIND_WALL=1, CC_FACE_KIND_EXTERNAL=2, &
+                      CC_FACE_KIND_REMOTE=3, CC_FACE_KIND_REFINE=4, CC_FACE_KIND_COUPLING=5
 
 INTEGER, PARAMETER :: LOW_IND   = 1
 INTEGER, PARAMETER :: HIGH_IND  = 2
@@ -781,6 +806,8 @@ LOGICAL, ALLOCATABLE, DIMENSION(:) :: EXTERNAL_CTRL
 ! VENT array
 REAL(EB), ALLOCATABLE, DIMENSION(:) :: VENT_TOTAL_AREA  !< Array holding grid-snapped areas for all vents
 
+LOGICAL :: HAS_MIRROR_BOUNDARY=.FALSE. !< To decide if mirror boundary exist for the setup.
+
 END MODULE GLOBAL_CONSTANTS
 
 
@@ -845,7 +872,6 @@ REAL(EB), ALLOCATABLE, DIMENSION(:,:) :: DLN                !< Wall-normal matri
 REAL(EB), ALLOCATABLE, DIMENSION(:,:) :: DLANG              !< Angles
 REAL(EB), ALLOCATABLE, DIMENSION(:,:) :: DLANG_OLD          !< Angles in previous rotation
 REAL(EB), ALLOCATABLE, DIMENSION(:,:) :: DLANG_LOCAL        !< Angles in rotating axis system
-REAL(EB), ALLOCATABLE, DIMENSION(:,:) :: ORIENTATION_FACTOR !< Fraction of radiation angle corresponding to a particular direction
 REAL(EB), ALLOCATABLE, DIMENSION(:)   :: BBFRAC             !< Fraction of blackbody radiation
 REAL(EB), ALLOCATABLE, DIMENSION(:)   :: WL_LOW             !< Lower wavelength limit of the spectral band
 REAL(EB), ALLOCATABLE, DIMENSION(:)   :: WL_HIGH            !< Upper wavelength limit of the spectral band
@@ -858,6 +884,7 @@ REAL(EB), ALLOCATABLE, DIMENSION(:)   :: AXIS_COMP          !< z-component of th
 REAL(EB), ALLOCATABLE, DIMENSION(:)   :: DLB                !< Mean bottom component of RAYN vector (cylindrical case)
 REAL(EB), ALLOCATABLE, DIMENSION(:)   :: DLB_COMP           !< Mean bottom component of RAYN vector (cylindrical case)
 REAL(EB), ALLOCATABLE, DIMENSION(:)   :: RSA                !< Array of solid angles
+REAL(EB), ALLOCATABLE, DIMENSION(:,:) :: DLO_ORIENTATION    !< COS of orientation vector w.r.t fvm angle vectors
 
 INTEGER, ALLOCATABLE, DIMENSION(:,:)  :: DLM                !< Mirroring indices
 INTEGER, ALLOCATABLE, DIMENSION(:)    :: NRP                !< Number of radiation phi angles at each theta band

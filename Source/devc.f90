@@ -46,13 +46,13 @@ TYPE SUBDEVICE_TYPE
    !> Subdevice point, line, or bounding box grid index
    INTEGER :: I1=-1,I2=-1,J1=-1,J2=-1,K1=-1,K2=-1
    !> @}
-   INTEGER :: N_PATH=0 !< Number of grid cells along subdevice path for TRANSMISSION or PATH OBSCURATION
+   INTEGER :: N_PATH=0 !< Number of grid cells along subdevice path for TRANSMISSIVITY, PATH OBSCURATION, etc.
    !> @{
-   !> Grid index for a grid cell along subdevice path for TRANSMISSION or PATH OBSCURATION
+   !> Grid index for a grid cell along subdevice path for TRANSMISSIVITY, PATH OBSCURATION, etc.
    INTEGER, ALLOCATABLE, DIMENSION(:) :: I_PATH,J_PATH,K_PATH
    !> @}
    REAL(EB), ALLOCATABLE, DIMENSION(:) :: D_PATH
-   !< Segment length in a grid cell along subdevice path for TRANSMISSION or PATH OBSCURATION
+   !< Segment length in a grid cell along subdevice path for TRANSMISSIVITY, PATH OBSCURATION, etc.
 END TYPE SUBDEVICE_TYPE
 
 !> \brief Derived type for a measurement device (DEVC)
@@ -71,6 +71,10 @@ TYPE DEVICE_TYPE
    !> @{
    !> Physical coordinates for DEVC spanning a line, plane, or volume
    REAL(EB) :: X1,X2,Y1,Y2,Z1,Z2
+   !> @}
+   !> @{
+   !> Physical coordinates as input for DEVC spanning a line, plane, or volume
+   REAL(EB) :: XI1,XI2,YI1,YI2,ZI1,ZI2   
    !> @}
    REAL(EB) :: INITIAL_VALUE=-1.E10_EB,INSTANT_VALUE,VALUE=0._EB,SMOOTHED_VALUE=-1.E10_EB,PREVIOUS_VALUE=0._EB, &
                DEPTH,TMP_L,Y_C,OBSCURATION,DELAY,ROTATION,SMOOTHING_FACTOR=0._EB,SMOOTHING_TIME=-1._EB, &
@@ -147,8 +151,8 @@ IMPLICIT NONE (TYPE,EXTERNAL)
 INTEGER, PARAMETER :: TIME_DELAY=1,CUSTOM=2,DEADBAND=3,KILL=4,CORE_DUMP=5,&
                       AND_GATE=51,OR_GATE=52,XOR_GATE=53,X_OF_N_GATE=54,CF_EXTERNAL=55,&
                       CF_EXP=101,CF_LOG=102,CF_PID=103,CF_SIN=104,CF_COS=105,CF_TAN=106,CF_ASIN=107,CF_ACOS=108,CF_ATAN=109,&
-                      CF_ABS=110,&
-                      CF_POWER=201,CF_DIVIDE=202,&
+                      CF_ABS=110,CF_STEADY=111,&
+                      CF_POWER=201,CF_DIVIDE=202,CF_EQ=203,CF_GT=204,CF_LT=205,CF_MEMORY=206,&
                       CF_SUM=301,CF_SUBTRACT=302,CF_MULTIPLY=303,CF_MIN=304,CF_MAX=305,&
                       CF_PERCENTILE=401
 !> @}

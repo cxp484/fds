@@ -46,18 +46,20 @@ CALL POINT_TO_MESH(NM)
 
 M => MESHES(NM)
 
-! Loop through all SURFace types and find level set cases that need a calculated RoS
+! Loop through all SURFace types and find level set cases that need a calculated RoS.
+! VEG_LSET_FUEL_INDEX: -1=undefined (user ROS_00), 0=custom Rothermel, 1-13=Albini models.
 
 DO SURF_INDEX=0,N_SURF
    SF => SURFACE(SURF_INDEX)
-   IF (SF%VEG_LSET_SPREAD .AND. SF%VEG_LSET_FUEL_INDEX>0) THEN
+   IF (.NOT.SF%VEG_LSET_SPREAD) CYCLE
+   IF (SF%VEG_LSET_FUEL_INDEX>=0) THEN
       SF%VEG_LSET_ROS_00 = ROS_NO_WIND_NO_SLOPE(SF%VEG_LSET_FUEL_INDEX,SURF_INDEX)
+   ELSE
+      SF%BURN_DURATION = SF%VEG_LSET_FIREBASE_TIME
    ENDIF
-   IF (SF%VEG_LSET_SPREAD .AND. SF%VEG_LSET_FUEL_INDEX==0) THEN
-     SF%BURN_DURATION = SF%VEG_LSET_FIREBASE_TIME
-     IF (LEVEL_SET_COUPLED_FIRE) SF%MASS_FLUX(REACTION(1)%FUEL_SMIX_INDEX) = &
-       (1._EB-SF%VEG_LSET_CHAR_FRACTION)*SF%VEG_LSET_SURF_LOAD/SF%VEG_LSET_FIREBASE_TIME
-   ENDIF
+   ! Mass flux of fuel vapor: (1-x_char)*SURF_LOAD/FIREBASE_TIME
+   IF (LEVEL_SET_COUPLED_FIRE) SF%MASS_FLUX(REACTION(1)%FUEL_SMIX_INDEX) = &
+      (1._EB-SF%VEG_LSET_CHAR_FRACTION)*SF%VEG_LSET_SURF_LOAD/SF%VEG_LSET_FIREBASE_TIME
 ENDDO
 
 ! Level set values (Phi). PHI1_LS is the first-order accurate estimate at the next time step.
@@ -140,10 +142,13 @@ DO IW=1,N_EXTERNAL_WALL_CELLS+N_INTERNAL_WALL_CELLS
    ENDIF
 ENDDO
 
-Z_LS(1:IBAR,   0) = 2._EB*Z_LS(1:IBAR,   1) - Z_LS(1:IBAR,   2)
-Z_LS(1:IBAR,JBP1) = 2._EB*Z_LS(1:IBAR,JBAR) - Z_LS(1:IBAR,JBM1)
-Z_LS(   0,1:JBAR) = 2._EB*Z_LS(   1,1:JBAR) - Z_LS(   2,1:JBAR)
-Z_LS(IBP1,1:JBAR) = 2._EB*Z_LS(IBAR,1:JBAR) - Z_LS(IBM1,1:JBAR)
+! Linearly extrapolate the terrain height to the ghost cells. In a direction with only one cell, the second interior
+! index is limited to that cell and the ghost cell takes its terrain height.
+
+Z_LS(1:IBAR,   0) = 2._EB*Z_LS(1:IBAR,   1) - Z_LS(1:IBAR,MIN(2,JBAR))
+Z_LS(1:IBAR,JBP1) = 2._EB*Z_LS(1:IBAR,JBAR) - Z_LS(1:IBAR,MAX(1,JBM1))
+Z_LS(   0,1:JBAR) = 2._EB*Z_LS(   1,1:JBAR) - Z_LS(MIN(2,IBAR),1:JBAR)
+Z_LS(IBP1,1:JBAR) = 2._EB*Z_LS(IBAR,1:JBAR) - Z_LS(MAX(1,IBM1),1:JBAR)
 
 Z_LS(   0,   0) = Z_LS(   1,   1)
 Z_LS(IBP1,   0) = Z_LS(IBAR,   1)
@@ -188,14 +193,6 @@ IF (MODE==2) RETURN
 ALLOCATE(M%LS_WORK1(0:IBAR,0:JBAR))    ; CALL ChkMemErr('VEGE:LEVEL SET','LS_WORK1',IZERO)
 ALLOCATE(M%LS_WORK2(0:IBAR,0:JBAR))    ; CALL ChkMemErr('VEGE:LEVEL SET','LS_WORK2',IZERO)
 
-! Define spread rate across domain (including no burn areas)
-
-ALLOCATE(M%ROS_HEAD(IBAR,JBAR))    ; CALL ChkMemErr('VEGE:LEVEL SET','ROS_HEAD',IZERO)  ; ROS_HEAD => M%ROS_HEAD
-
-! Assign spread rates (i.e., vegetation types) to locations on terrain
-
-ROS_HEAD  = 0.0_EB
-
 ! Flux limiters
 ! LIMITER_LS=1 First order upwinding
 ! LIMITER_LS=2 SUPERBEE
@@ -217,15 +214,8 @@ ALLOCATE(M%MAG_ZT(IBAR,JBAR)); CALL ChkMemErr('VEGE:LEVEL SET','MAG_ZT',IZERO) ;
 
 ! Rothermel 'Phi' factors for effects of Wind and Slope on ROS
 
-ALLOCATE(M%PHI_WS(IBAR,JBAR))   ; CALL ChkMemErr('VEGE:LEVEL SET','PHI_W',IZERO)   ; PHI_WS => M%PHI_WS    ; PHI_WS = 0.0_EB
 ALLOCATE(M%PHI_S_X(IBAR,JBAR))  ; CALL ChkMemErr('VEGE:LEVEL SET','PHI_S_X',IZERO) ; PHI_S_X => M%PHI_S_X
 ALLOCATE(M%PHI_S_Y(IBAR,JBAR))  ; CALL ChkMemErr('VEGE:LEVEL SET','PHI_S_Y',IZERO) ; PHI_S_Y => M%PHI_S_Y
-
-! UMF = wind speed at mid-flame height
-
-ALLOCATE(M%UMF(IBAR,JBAR))    ; CALL ChkMemErr('VEGE:LEVEL SET','UMF',IZERO) ; M%UMF = 0._EB ; UMF => M%UMF
-ALLOCATE(M%THETA_ELPS(IBAR,JBAR))    ; CALL ChkMemErr('VEGE:LEVEL SET','THETA_ELPS',IZERO) ; THETA_ELPS => M%THETA_ELPS
-THETA_ELPS = 0.0_EB ! Normal to fireline
 
 ! ROS in X and Y directions
 
@@ -282,7 +272,7 @@ DO JJG=1,JBAR
       ! Slope vector
       DZTDX_DUM = DZTDX(IIG,JJG)
       DZTDY_DUM = DZTDY(IIG,JJG)
-      DZT_DUM = SQRT(DZTDX_DUM**2._EB+DZTDY_DUM**2._EB)
+      DZT_DUM = SQRT(DZTDX_DUM**2+DZTDY_DUM**2)
       ! Limit effect to slope lte 80 degrees
       IF (DZT_DUM>5.67_EB) THEN
          DZTDX_DUM = DZTDX_DUM * 5.67_EB/DZT_DUM
@@ -311,13 +301,12 @@ END SUBROUTINE INITIALIZE_LEVEL_SET_FIRESPREAD_2
 
 SUBROUTINE LEVEL_SET_FIRESPREAD(T,DT,NM)
 
-USE MATH_FUNCTIONS, ONLY: EVALUATE_RAMP
+USE PHYSICAL_FUNCTIONS, ONLY: GET_WIND_AT_HEIGHT
 INTEGER, INTENT(IN) :: NM
 REAL(EB), INTENT(IN) :: T,DT
 INTEGER :: IIG,IW,JJG,IC,OUTPUT_INDEX
 INTEGER :: KDUM,KWIND,ICF,IKT
-REAL(EB) :: UMF_TMP,PHX,PHY,MAG_PHI,PHI_S,PHI_W_X,PHI_W_Y,UMF_X,UMF_Y,ROS_MAG,UMF_MAG,&
-            WIND_FACTOR,SIN_THETA,COS_THETA,THETA,ZWIND(2),U_Z(2),V_Z(2),REF_WIND_HEIGHT
+REAL(EB) :: UMF_TMP,ROS_MAG,ZWIND(2),U_Z(2),V_Z(2),REF_WIND_HEIGHT,WW
 
 T_NOW = CURRENT_TIME()
 
@@ -350,44 +339,10 @@ DO JJG=1,JBAR
       ! If not set, use Behave/Andrews approach
       IF (SF%VEG_LSET_WIND_HEIGHT<0._EB) REF_WIND_HEIGHT = 6.1_EB
 
-      IF_CFD_COUPLED: IF (LEVEL_SET_COUPLED_WIND .AND. .NOT. LEVEL_SET_MODE==5) THEN  ! The wind speed is derived from the CFD
+      IF_CFD_COUPLED: IF (LEVEL_SET_COUPLED_WIND) THEN  ! The wind is sampled from the CFD at the reference height
 
-         U_LS(IIG,JJG) = 0.5_EB*(U(IIG-1,JJG,K_LS(IIG,JJG))+U(IIG,JJG,K_LS(IIG,JJG)))
-         V_LS(IIG,JJG) = 0.5_EB*(V(IIG,JJG-1,K_LS(IIG,JJG))+V(IIG,JJG,K_LS(IIG,JJG)))
-
-      ELSE IF_CFD_COUPLED  ! The wind velocity is specified by the user
-
-         ! Evaluate time and height varying profiles, using 6.1 m reference height
-         IF (I_RAMP_DIRECTION_T/=0 .OR. I_RAMP_DIRECTION_Z/=0) THEN
-            IF (I_RAMP_DIRECTION_T==0) THEN
-               THETA=EVALUATE_RAMP(REF_WIND_HEIGHT,I_RAMP_DIRECTION_Z)*DEG2RAD
-            ELSEIF (I_RAMP_DIRECTION_Z==0) THEN
-               THETA=EVALUATE_RAMP(T,I_RAMP_DIRECTION_T)*DEG2RAD
-             ELSE
-               THETA=(EVALUATE_RAMP(REF_WIND_HEIGHT,I_RAMP_DIRECTION_Z)+&
-                  EVALUATE_RAMP(T,I_RAMP_DIRECTION_T))*DEG2RAD
-             ENDIF
-            SIN_THETA = -SIN(THETA)
-            COS_THETA = -COS(THETA)
-         ELSE
-            SIN_THETA = 1._EB
-            COS_THETA = 1._EB
-         ENDIF
-         U_LS(IIG,JJG) = U0*EVALUATE_RAMP(REF_WIND_HEIGHT,I_RAMP_SPEED_Z)*&
-            EVALUATE_RAMP(T,I_RAMP_SPEED_T)*SIN_THETA
-         V_LS(IIG,JJG) = V0*EVALUATE_RAMP(REF_WIND_HEIGHT,I_RAMP_SPEED_Z)*&
-            EVALUATE_RAMP(T,I_RAMP_SPEED_T)*COS_THETA
-
-      ENDIF IF_CFD_COUPLED
-
-      ! Use assumed elliptical shape of fireline as in Farsite
-
-      ! Find wind at ~6.1 m height for Farsite
-
-      IF (LEVEL_SET_COUPLED_WIND) THEN
-
-         ! Check if sample height is in the mesh
-         IF (ZC(KBAR)<REF_WIND_HEIGHT) THEN
+         ! Check if the sample height above the local terrain is in the mesh
+         IF (ZC(KBAR)-Z_LS(IIG,JJG)<REF_WIND_HEIGHT) THEN
             U_LS(IIG,JJG) = 0.5_EB*(U(IIG-1,JJG,KBAR)+U(IIG,JJG,KBAR))
             V_LS(IIG,JJG) = 0.5_EB*(V(IIG,JJG-1,KBAR)+V(IIG,JJG,KBAR))
          ELSE
@@ -396,26 +351,35 @@ DO JJG=1,JBAR
             DO KDUM = K_LS(IIG,JJG),KBAR
                IF ((ZC(KDUM)-Z_LS(IIG,JJG))>=REF_WIND_HEIGHT) THEN
                   KWIND = KDUM
-                  ZWIND(1) = ZC(KWIND-1)-Z_LS(IIG,JJG)
-                  ZWIND(2) = ZC(KWIND)-Z_LS(IIG,JJG)
                   EXIT
                ENDIF
             ENDDO
 
-            U_Z(1) = 0.5_EB*(U(IIG-1,JJG,KWIND-1)+U(IIG,JJG,KWIND-1))
+            ! Heights above the terrain of the two cell centers that bracket the sample height
+            ZWIND(1) = ZC(KWIND-1)-Z_LS(IIG,JJG)
+            ZWIND(2) = ZC(KWIND)-Z_LS(IIG,JJG)
+
             U_Z(2) = 0.5_EB*(U(IIG-1,JJG,KWIND)+U(IIG,JJG,KWIND))
-            V_Z(1) = 0.5_EB*(V(IIG,JJG-1,KWIND-1)+V(IIG,JJG,KWIND-1))
             V_Z(2) = 0.5_EB*(V(IIG,JJG-1,KWIND)+V(IIG,JJG,KWIND))
-            ! If wind comes from first grid cell assume plug flow near ground level
-            IF (KWIND==1) THEN
-               U_Z(1) = U_Z(2); V_Z(1) = V_Z(2); ZWIND(1) = Z_LS(IIG,JJG)
+
+            IF (ZWIND(1)<=TWENTY_EPSILON_EB) THEN
+               ! The lower cell center is not above the terrain. Assume plug flow near ground level.
+               U_LS(IIG,JJG) = U_Z(2)
+               V_LS(IIG,JJG) = V_Z(2)
+            ELSE
+               U_Z(1) = 0.5_EB*(U(IIG-1,JJG,KWIND-1)+U(IIG,JJG,KWIND-1))
+               V_Z(1) = 0.5_EB*(V(IIG,JJG-1,KWIND-1)+V(IIG,JJG,KWIND-1))
+               U_LS(IIG,JJG) = U_Z(1) + (REF_WIND_HEIGHT-ZWIND(1))/(ZWIND(2)-ZWIND(1))*(U_Z(2)-U_Z(1))
+               V_LS(IIG,JJG) = V_Z(1) + (REF_WIND_HEIGHT-ZWIND(1))/(ZWIND(2)-ZWIND(1))*(V_Z(2)-V_Z(1))
             ENDIF
-            U_LS(IIG,JJG) = U_Z(1) + (REF_WIND_HEIGHT-ZWIND(1))/(ZWIND(2)-ZWIND(1))*(U_Z(2)-U_Z(1))
-            V_LS(IIG,JJG) = V_Z(1) + (REF_WIND_HEIGHT-ZWIND(1))/(ZWIND(2)-ZWIND(1))*(V_Z(2)-V_Z(1))
 
          ENDIF
 
-      ENDIF
+      ELSE IF_CFD_COUPLED  ! The wind is specified by the user
+
+         CALL GET_WIND_AT_HEIGHT(T,REF_WIND_HEIGHT,U_LS(IIG,JJG),V_LS(IIG,JJG),WW)
+
+      ENDIF IF_CFD_COUPLED
 
       UMF_TMP = 1._EB
 
@@ -423,80 +387,10 @@ DO JJG=1,JBAR
       IF (SF%VEG_LSET_WIND_HEIGHT<0._EB) &
          UMF_TMP = 1.83_EB / LOG((20.0_EB + 1.18_EB * SF%VEG_LSET_HT) /(0.43_EB * SF%VEG_LSET_HT))  ! Bova et al., Eq. A2
 
-      ! Factor 60 converts U from m/s to m/min which is used in elliptical model.
+      ! Wind at midflame height (m/s), used for the spread rate and for output
 
-      UMF_X = UMF_TMP * U_LS(IIG,JJG) * 60.0_EB
-      UMF_Y = UMF_TMP * V_LS(IIG,JJG) * 60.0_EB
-      UMF_MAG = SQRT(UMF_X**2 + UMF_Y**2)
-
-      ! Adjust wind for output slices
       U_LS(IIG,JJG) = UMF_TMP * U_LS(IIG,JJG)
       V_LS(IIG,JJG) = UMF_TMP * V_LS(IIG,JJG)
-
-      ! Compute wind factor affecting spread rate R(U) = R_0*(1+WIND_FACTOR)
-
-      IF (SF%I_RAMP_LS_WIND>0) THEN
-         WIND_FACTOR = EVALUATE_RAMP(UMF_MAG/60._EB,SF%I_RAMP_LS_WIND)
-      ELSE
-         WIND_FACTOR = SF%C_ROTH * ((3.281_EB * UMF_MAG)**SF%B_ROTH) * SF%BETA_ROTH ! Bova et al., Eq. A1
-      ENDIF
-
-
-      IF (UMF_MAG>TWENTY_EPSILON_EB) THEN
-         PHI_W_X = WIND_FACTOR*UMF_X/UMF_MAG
-         PHI_W_Y = WIND_FACTOR*UMF_Y/UMF_MAG
-      ELSE
-         PHI_W_X = 0.0_EB
-         PHI_W_Y = 0.0_EB
-      ENDIF
-
-      ! Include Rothermel slope factor
-
-      PHI_S = SQRT(PHI_S_X(IIG,JJG)+PHI_S_Y(IIG,JJG))
-
-      IF (PHI_S > 0.0_EB) THEN
-
-         PHX = PHI_W_X + PHI_S_X(IIG,JJG)
-         PHY = PHI_W_Y + PHI_S_Y(IIG,JJG)
-         MAG_PHI = SQRT(PHX**2 + PHY**2)
-
-         ! Total phi (phi_w + phi_s) for use in spread rate section
-
-         PHI_WS(IIG,JJG) = MAG_PHI
-
-         ! Theta_elps is angle of direction (0 to 2pi) of highest spread rate
-         ! 0<=theta_elps<=2pi as measured clockwise from Y-axis
-
-         THETA_ELPS(IIG,JJG) = ATAN2(PHY,PHX)
-
-         ! "Effective midflame windspeed" used in length-to-breadth ratio calculation (spread rate routine)
-         ! is the wind + slope effect obtained by solving Phi_w eqs. above for UMF
-         ! 8/8/13 - Changed phi_ws to Phi_s below to match Farsite, i.e., instead of adding phi_w and phi_s
-         ! and then calculating effective wind speed, phi_s is converted to an effected wind speed and added
-         ! to UMF calculated from the wind. Effective U has units of m/min in Wilson formula.
-         ! 0.3048 ~= 1/3.281
-
-         UMF_TMP = &
-         0.3048_EB/PHI_S*(SF%BETA_ROTH*PHI_S/SF%C_ROTH)**(1._EB/SF%B_ROTH)
-
-         UMF_X = UMF_X + UMF_TMP*PHI_S_X(IIG,JJG)
-         UMF_Y = UMF_Y + UMF_TMP*PHI_S_Y(IIG,JJG)
-
-      ELSE
-
-         PHI_WS(IIG,JJG) = SQRT(PHI_W_X**2 + PHI_W_Y**2)
-         THETA_ELPS(IIG,JJG) = ATAN2(PHI_W_Y,PHI_W_X)
-
-      ENDIF
-
-      UMF(IIG,JJG) = SQRT(UMF_X**2 + UMF_Y**2)  ! U in Eq. A6, Bova et al.
-
-      ! The following two lines convert ATAN2 output to compass system (0 to 2 pi CW from +Y-axis)
-
-      THETA_ELPS(IIG,JJG) = PIO2 - THETA_ELPS(IIG,JJG)
-      IF (THETA_ELPS(IIG,JJG) < 0.0_EB) THETA_ELPS(IIG,JJG) = 2.0_EB*PI + THETA_ELPS(IIG,JJG)
-
-      IF (SF%VEG_LSET_ROS_00 > 0._EB) ROS_HEAD(IIG,JJG) = SF%VEG_LSET_ROS_00*(1._EB + PHI_WS(IIG,JJG))  ! Bova et al., Eq. A3
 
    ENDDO
 ENDDO
@@ -676,10 +570,10 @@ EWC=>EXTERNAL_WALL(IW)
 NOM = EWC%NOM
 IF (NOM==0) THEN  ! there is no other mesh adjacent to the boundary
    SELECT CASE(IOR)
-      CASE(-1) ; Z_LS(II,JJ) = 2._EB*Z_LS(II+1,JJ) - Z_LS(II+2,JJ)
-      CASE( 1) ; Z_LS(II,JJ) = 2._EB*Z_LS(II-1,JJ) - Z_LS(II-2,JJ)
-      CASE(-2) ; Z_LS(II,JJ) = 2._EB*Z_LS(II,JJ+1) - Z_LS(II,JJ+2)
-      CASE( 2) ; Z_LS(II,JJ) = 2._EB*Z_LS(II,JJ-1) - Z_LS(II,JJ-2)
+      CASE(-1) ; Z_LS(II,JJ) = 2._EB*Z_LS(II+1,JJ) - Z_LS(MIN(II+2,IBAR),JJ)
+      CASE( 1) ; Z_LS(II,JJ) = 2._EB*Z_LS(II-1,JJ) - Z_LS(MAX(II-2,1),JJ)
+      CASE(-2) ; Z_LS(II,JJ) = 2._EB*Z_LS(II,JJ+1) - Z_LS(II,MIN(JJ+2,JBAR))
+      CASE( 2) ; Z_LS(II,JJ) = 2._EB*Z_LS(II,JJ-1) - Z_LS(II,MAX(JJ-2,1))
    END SELECT
    RETURN
 ENDIF
@@ -760,10 +654,12 @@ END SUBROUTINE GET_BOUNDARY_VALUES
 
 SUBROUTINE LEVEL_SET_SPREAD_RATE
 
+USE MATH_FUNCTIONS, ONLY: EVALUATE_RAMP
 INTEGER :: I,J,IM1,IP1,JM1,JP1
-REAL(EB) :: DPHIDX,DPHIDY,F_EAST,F_WEST,F_NORTH,F_SOUTH,MAG_F
+REAL(EB) :: DPHIDX,DPHIDY,F_EAST,F_WEST,F_NORTH,F_SOUTH,MAG_F,ROS_MAG,SLOPE_DIR
 REAL(EB) :: COS_THETA,SIN_THETA,XSF,YSF,UMF_DUM
 REAL(EB) :: AROS,A_ELPS,A_ELPS2,BROS,B_ELPS2,B_ELPS,C_ELPS,DENOM,ROS_TMP,LB,LBD,HB
+REAL(EB) :: UMF_X,UMF_Y,UMF_MAG,UMF_TMP,WIND_FACTOR,PHI_W_X,PHI_W_Y,PHI_S,PHX,PHY,MAG_PHI,THETA_ELPS
 REAL(EB), DIMENSION(:) :: NORMAL_FIRELINE(2)
 
 IF (PREDICTOR) THEN
@@ -805,64 +701,162 @@ FLUX_ILOOP: DO J=1,JBAR
         YSF=0._EB
       ENDIF
 
+      SF => SURFACE(LS_SURF_INDEX(I,J))
+
+      ! Surfaces without level set spread have zero spread rate (SR_X_LS and SR_Y_LS are zeroed above)
+      IF (.NOT. SF%VEG_LSET_SPREAD) CYCLE
+      
       ! ROS does not change with wind or slope
-      IF (SURFACE(LS_SURF_INDEX(I,J))%VEG_LSET_ROS_FIXED) THEN
-         SR_X_LS(I,J) = SURFACE(LS_SURF_INDEX(I,J))%VEG_LSET_ROS_00*NORMAL_FIRELINE(1) !spread rate components
-         SR_Y_LS(I,J) = SURFACE(LS_SURF_INDEX(I,J))%VEG_LSET_ROS_00*NORMAL_FIRELINE(2)
+      IF (SF%VEG_LSET_ROS_FIXED) THEN
+         SR_X_LS(I,J) = SF%VEG_LSET_ROS_00*NORMAL_FIRELINE(1) !spread rate components
+         SR_Y_LS(I,J) = SF%VEG_LSET_ROS_00*NORMAL_FIRELINE(2)
       ELSE
-         ! Effective wind direction (theta) is clockwise from y-axis (Richards 1990)
-         COS_THETA = COS(THETA_ELPS(I,J))
-         SIN_THETA = SIN(THETA_ELPS(I,J))
 
-         ROS_TMP = ROS_HEAD(I,J)
+         ! Midflame wind for the Rothermel wind factor. Factor 60 converts U from m/s to m/min. The ellipse model uses the wind
+         ! speed, and the vector model uses the wind component normal to the fireline.
 
-         ! Magnitude of wind speed at midflame height must be in units of m/s here
-
-         UMF_DUM = UMF(I,J)/60.0_EB
-
-         ! Length to breadth ratio of ellipse based on effective UMF (Bova et al., Eq. A6)
-
-         LB = 0.936_EB * EXP(0.2566_EB * UMF_DUM) + 0.461_EB * EXP(-0.1548_EB * UMF_DUM) - 0.397_EB
-
-         ! Constraint LB max = 8 from Finney 2004
-
-         LB = MAX(1.0_EB,MIN(LB,8.0_EB))  ! (Bova et al., Eq. A7)
-
-         ! Head to back ratio based on LB
-
-         LBD = SQRT(LB**2 - 1.0_EB)
-         HB = (LB + LBD) / (LB - LBD)
-
-         ! A_ELPS and B_ELPS notation is consistent with Farsite and Richards
-
-         B_ELPS =  0.5_EB * (ROS_TMP + ROS_TMP/HB)
-         B_ELPS2 = B_ELPS**2
-         A_ELPS =  B_ELPS / LB
-         A_ELPS2=  A_ELPS**2
-         C_ELPS =  B_ELPS - (ROS_TMP/HB)
-
-         ! Denominator used in spread rate equation from Richards, Intnl. J. Num. Methods Eng. 1990
-         ! and in LS vs Farsite paper, Bova et al., Intnl. J. Wildland Fire, 25(2):229-241, 2015
-
-         AROS  = XSF*COS_THETA - YSF*SIN_THETA
-         BROS  = XSF*SIN_THETA + YSF*COS_THETA
-         DENOM = A_ELPS2*BROS**2 + B_ELPS2*AROS**2
-
-         IF (DENOM > 0._EB) THEN
-            DENOM = 1._EB / SQRT(DENOM)
+         UMF_X = 60._EB*U_LS(I,J)
+         UMF_Y = 60._EB*V_LS(I,J)
+         IF (LEVEL_SET_PROJECTION_INDEX==2) THEN
+            UMF_MAG = MAX(0._EB,UMF_X*NORMAL_FIRELINE(1) + UMF_Y*NORMAL_FIRELINE(2))
          ELSE
-            DENOM = 0._EB
+            UMF_MAG = SQRT(UMF_X**2 + UMF_Y**2)
          ENDIF
 
-         ! This is with A_ELPS2 and B_ELPS2 notation consistent with Finney and Richards and in Bova et al. 2015 IJWF 2015
+         ! Compute wind factor affecting spread rate R(U) = R_0*(1+WIND_FACTOR)
 
-         SR_X_LS(I,J) = DENOM * ( A_ELPS2*COS_THETA*BROS - B_ELPS2*SIN_THETA*AROS) + C_ELPS*SIN_THETA  ! Bova et al., Eq. A8
-         SR_Y_LS(I,J) = DENOM * (-A_ELPS2*SIN_THETA*BROS - B_ELPS2*COS_THETA*AROS) + C_ELPS*COS_THETA  ! Bova et al., Eq. A9
+         IF (SF%I_RAMP_LS_WIND>0) THEN
+            WIND_FACTOR = EVALUATE_RAMP(UMF_MAG/60._EB,SF%I_RAMP_LS_WIND)
+         ELSE
+            WIND_FACTOR = SF%C_ROTH * ((3.281_EB * UMF_MAG)**SF%B_ROTH) * SF%BETA_ROTH ! Bova et al., Eq. A1
+         ENDIF
+
+         SELECT CASE (LEVEL_SET_PROJECTION_INDEX)
+
+            CASE (1)
+
+               ! Richards/FARSITE ellipse model: build the effective wind+slope direction and magnitude, then project the
+               ! ellipse spread rates onto x-y components.
+
+               IF (UMF_MAG>TWENTY_EPSILON_EB) THEN
+                  PHI_W_X = WIND_FACTOR*UMF_X/UMF_MAG
+                  PHI_W_Y = WIND_FACTOR*UMF_Y/UMF_MAG
+               ELSE
+                  PHI_W_X = 0.0_EB
+                  PHI_W_Y = 0.0_EB
+               ENDIF
+
+               ! Include Rothermel slope factor
+
+               PHI_S = SQRT(PHI_S_X(I,J)**2+PHI_S_Y(I,J)**2)
+
+               IF (PHI_S > 0.0_EB) THEN
+
+                  ! Total phi (phi_w + phi_s) for the head fire spread rate
+
+                  PHX = PHI_W_X + PHI_S_X(I,J)
+                  PHY = PHI_W_Y + PHI_S_Y(I,J)
+                  MAG_PHI = SQRT(PHX**2 + PHY**2)
+
+                  ! THETA_ELPS is the direction of highest spread rate
+
+                  THETA_ELPS = ATAN2(PHY,PHX)
+
+                  ! "Effective midflame windspeed" used in length-to-breadth ratio calculation
+                  ! is the wind + slope effect obtained by solving Phi_w eqs. above for UMF
+                  ! 8/8/13 - Changed phi_ws to Phi_s below to match Farsite, i.e., instead of adding phi_w and phi_s
+                  ! and then calculating effective wind speed, phi_s is converted to an effected wind speed and added
+                  ! to UMF calculated from the wind. Effective U has units of m/min in Wilson formula.
+                  ! 0.3048 ~= 1/3.281
+
+                  UMF_TMP = 0.3048_EB/PHI_S*(PHI_S/(SF%C_ROTH*SF%BETA_ROTH))**(1._EB/SF%B_ROTH)
+
+                  UMF_X = UMF_X + UMF_TMP*PHI_S_X(I,J)
+                  UMF_Y = UMF_Y + UMF_TMP*PHI_S_Y(I,J)
+
+               ELSE
+
+                  MAG_PHI = SQRT(PHI_W_X**2 + PHI_W_Y**2)
+                  THETA_ELPS = ATAN2(PHI_W_Y,PHI_W_X)
+
+               ENDIF
+
+               ! Convert ATAN2 output to compass system (0 to 2 pi CW from +Y-axis, Richards 1990)
+
+               THETA_ELPS = PIO2 - THETA_ELPS
+               IF (THETA_ELPS < 0.0_EB) THETA_ELPS = 2.0_EB*PI + THETA_ELPS
+
+               COS_THETA = COS(THETA_ELPS)
+               SIN_THETA = SIN(THETA_ELPS)
+
+               ROS_TMP = SF%VEG_LSET_ROS_00*(1._EB + MAG_PHI)  ! Bova et al., Eq. A3
+
+               ! Magnitude of effective wind speed at midflame height must be in units of m/s here (U in Eq. A6, Bova et al.)
+
+               UMF_DUM = SQRT(UMF_X**2 + UMF_Y**2)/60.0_EB
+
+               ! Length to breadth ratio of ellipse based on effective UMF (Bova et al., Eq. A6)
+
+               LB = 0.936_EB * EXP(0.2566_EB * UMF_DUM) + 0.461_EB * EXP(-0.1548_EB * UMF_DUM) - 0.397_EB
+
+               ! Constraint LB max = 8 from Finney 2004
+
+               LB = MAX(1.0_EB,MIN(LB,8.0_EB))  ! (Bova et al., Eq. A7)
+
+               ! Head to back ratio based on LB
+
+               LBD = SQRT(LB**2 - 1.0_EB)
+               HB = (LB + LBD) / (LB - LBD)
+
+               ! A_ELPS and B_ELPS notation is consistent with Farsite and Richards
+
+               B_ELPS =  0.5_EB * (ROS_TMP + ROS_TMP/HB)
+               B_ELPS2 = B_ELPS**2
+               A_ELPS =  B_ELPS / LB
+               A_ELPS2=  A_ELPS**2
+               C_ELPS =  B_ELPS - (ROS_TMP/HB)
+
+               ! Denominator used in spread rate equation from Richards, Intnl. J. Num. Methods Eng. 1990
+               ! and in LS vs Farsite paper, Bova et al., Intnl. J. Wildland Fire, 25(2):229-241, 2015
+
+               AROS  = XSF*COS_THETA - YSF*SIN_THETA
+               BROS  = XSF*SIN_THETA + YSF*COS_THETA
+               DENOM = A_ELPS2*BROS**2 + B_ELPS2*AROS**2
+
+               IF (DENOM > 0._EB) THEN
+                  DENOM = 1._EB / SQRT(DENOM)
+               ELSE
+                  DENOM = 0._EB
+               ENDIF
+
+               ! This is with A_ELPS2 and B_ELPS2 notation consistent with Finney and Richards and in Bova et al. 2015 IJWF 2015
+
+               SR_X_LS(I,J) = DENOM * ( A_ELPS2*COS_THETA*BROS - B_ELPS2*SIN_THETA*AROS) + C_ELPS*SIN_THETA  ! Bova et al., Eq. A8
+               SR_Y_LS(I,J) = DENOM * (-A_ELPS2*SIN_THETA*BROS - B_ELPS2*COS_THETA*AROS) + C_ELPS*COS_THETA  ! Bova et al., Eq. A9
+
+            CASE (2)
+
+               ! Vector model: the fireline advances along its normal at R_0*(1+WIND_FACTOR+PHI_S_N), where
+               ! PHI_S_N=(PHI_S.n)**2/|PHI_S| is the Rothermel slope factor of the terrain slope component normal to
+               ! the fireline.
+
+               MAG_PHI = WIND_FACTOR
+               PHI_S = SQRT(PHI_S_X(I,J)**2+PHI_S_Y(I,J)**2)
+               IF (PHI_S>0._EB) &
+                  MAG_PHI = MAG_PHI + MAX(0._EB,PHI_S_X(I,J)*NORMAL_FIRELINE(1)+PHI_S_Y(I,J)*NORMAL_FIRELINE(2))**2/PHI_S
+               ROS_TMP = SF%VEG_LSET_ROS_00*(1._EB + MAG_PHI)
+               SR_X_LS(I,J) = ROS_TMP*NORMAL_FIRELINE(1)
+               SR_Y_LS(I,J) = ROS_TMP*NORMAL_FIRELINE(2)
+
+         END SELECT
 
          ! Project spread rates from slope to horizontal plane
-
-         IF (ABS(DZTDX(I,J)) > 0._EB) SR_X_LS(I,J) = SR_X_LS(I,J) * ABS(COS(ATAN(DZTDX(I,J))))
-         IF (ABS(DZTDY(I,J)) > 0._EB) SR_Y_LS(I,J) = SR_Y_LS(I,J) * ABS(COS(ATAN(DZTDY(I,J))))
+         ROS_MAG = SQRT(SR_X_LS(I,J)**2 + SR_Y_LS(I,J)**2)
+         IF (ROS_MAG > TWENTY_EPSILON_EB) THEN
+            SLOPE_DIR = (DZTDX(I,J)*SR_X_LS(I,J) + DZTDY(I,J)*SR_Y_LS(I,J))/ROS_MAG
+            SR_X_LS(I,J) = SR_X_LS(I,J)/SQRT(1._EB+SLOPE_DIR**2)
+            SR_Y_LS(I,J) = SR_Y_LS(I,J)/SQRT(1._EB+SLOPE_DIR**2)
+         ENDIF
 
       ENDIF
 
@@ -1007,59 +1001,55 @@ md3 = SF%VEG_LSET_M100
 mlw = SF%VEG_LSET_MLW
 mlh = SF%VEG_LSET_MLH
 
+! These size-class SAVs (1/m) are the same for all fuel models: 10-h, 100-h, live herbaceous, live woody
+svd2=358._EB ; svd3=98._EB ; svlh=4921._EB ; svlw=4921._EB
+! These thermophysical properties are the same for all fuel models
+st=0.0555_EB ; se=0.01_EB ; heat=18607._EB ; rhop=512._EB
+
 SELECT CASE(ROTHERMEL_FUEL_INDEX)
+   CASE(0)  ! Custom homogeneous fuel from SURF layer properties (assumes single dead fuel class)
+      w0d1=SF%VEG_LSET_SURF_LOAD ; w0d2=0._EB ; w0d3=0._EB ; w0lh=0._EB ; w0lw=0._EB
+      svd1=SF%VEG_LSET_SIGMA*100._EB; mx=0.3_EB ; depth=SF%VEG_LSET_HT 
+      md2=0._EB ; md3=0._EB ; mlh=0._EB ; mlw=0._EB
    CASE(1)  ! 'Short Grass'
-      w0d1=0.1659     ; w0d2=0.        ; w0d3=0.        ; w0lh=0.        ; w0lw=0.     ! dry mass per unit area (kg/m2)
-      svd1=11483.     ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.  ! surface area to volume (1/m)
-      mx=0.12         ; depth=0.3048   ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      w0d1=0.1659     ; w0d2=0.        ; w0d3=0.        ; w0lh=0.        ; w0lw=0.
+      svd1=11483.     ; mx=0.12        ; depth=0.3048   
    CASE(2)  ! 'Timbergrass'
       w0d1=0.448      ; w0d2=0.224     ; w0d3=0.112     ; w0lh=0.112     ; w0lw=0.
-      svd1=9842.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.15         ; depth=0.3048   ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=9842.      ; mx=0.15        ; depth=0.3048   
    CASE(3)  ! 'Tall Grass'
       w0d1=0.675      ; w0d2=0.        ; w0d3=0.        ; w0lh=0.        ; w0lw=0.
-      svd1=4921.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.25         ; depth=0.762    ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=4921.      ; mx=0.25        ; depth=0.762   
    CASE(4)  ! 'Chaparral'
       w0d1=1.123      ; w0d2=0.899     ; w0d3=0.448     ; w0lh=1.123     ; w0lw=0.
-      svd1=6562.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.20         ; depth=1.829    ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=6562.      ; mx=0.20        ; depth=1.829   
    CASE(5)  ! 'Brush'
       w0d1=0.224      ; w0d2=0.112     ; w0d3=0.        ; w0lh=0.        ; w0lw=0.448
-      svd1=6562.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.20         ; depth=0.6096   ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=6562.      ; mx=0.20        ; depth=0.6096  
    CASE(6)  ! 'Dormant Brush'
       w0d1=0.336      ; w0d2=0.56      ; w0d3=0.448     ; w0lh=0.        ; w0lw=0.
-      svd1=5741.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.25         ; depth=0.762    ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=5741.      ; mx=0.25        ; depth=0.762   
    CASE(7)  ! 'Southern Rough'
       w0d1=0.255      ; w0d2=0.419     ; w0d3=0.336     ; w0lh=0.        ; w0lw=0.083
-      svd1=5741.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.40         ; depth=0.762    ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=5741.      ; mx=0.40        ; depth=0.762   
    CASE(8)  ! 'Closed Timber Litter'
       w0d1=0.336      ; w0d2=0.224     ; w0d3=0.56      ; w0lh=0.        ; w0lw=0.
-      svd1=6562.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.30         ; depth=0.06096  ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=6562.      ; mx=0.30        ; depth=0.06096 
    CASE(9)  ! ID='Hardwood Litter'
       w0d1=0.655      ; w0d2=0.092     ; w0d3=0.034     ; w0lh=0.        ; w0lw=0.
-      svd1=8202.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.25         ; depth=0.06096  ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=8202.      ; mx=0.25        ; depth=0.06096 
    CASE(10)  ! 'Timber'
       w0d1=0.675      ; w0d2=0.448     ; w0d3=1.123     ; w0lh=0.        ; w0lw=0.448
-      svd1=6562.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.25         ; depth=0.3048   ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=6562.      ; mx=0.25        ; depth=0.3048  
    CASE(11)  ! 'Light Slash'
       w0d1=0.336      ; w0d2=1.011     ; w0d3=1.235     ; w0lh=0.        ; w0lw=0.
-      svd1=4921.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.15         ; depth=0.3048   ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=4921.      ; mx=0.15        ; depth=0.3048  
    CASE(12)  ! ID='Medium Slash'
       w0d1=0.899      ; w0d2=3.145     ; w0d3=3.706     ; w0lh=0.        ; w0lw=0.
-      svd1=4921.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.20         ; depth=0.70104  ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=4921.      ; mx=0.20        ; depth=0.70104 
    CASE(13)  ! 'Heavy Slash'
       w0d1=1.571      ; w0d2=5.165     ; w0d3=6.288     ; w0lh=0.        ; w0lw=0.
-      svd1=4921.      ; svd2=358.      ; svd3=98.       ; svlh=4921.     ; svlw=4921.
-      mx=0.25         ; depth=0.9144   ; rhop=512.      ; heat=18607.    ; st=0.0555      ; se=0.01
+      svd1=4921.      ; mx=0.25        ; depth=0.9144  
 END SELECT
 
 IF (SF%VEG_LSET_HT>0._EB) depth = SF%VEG_LSET_HT
@@ -1074,6 +1064,8 @@ IF (SF%VEG_LSET_SURF_LOAD>0._EB) THEN
    w0lh = SF%VEG_LSET_SURF_LOAD/w0*w0lh
    w0lw = SF%VEG_LSET_SURF_LOAD/w0*w0lw
    w0 = (w0d1 + w0d2 + w0d3 + w0lh + w0lw)
+ELSE
+   SF%VEG_LSET_SURF_LOAD = w0
 ENDIF
 
 ! Auxiliary functions
@@ -1153,6 +1145,7 @@ mfdead = hnmd/hnd
 ! Moisture of extinction of living fuel [R(88),Albini,p.89]
 
 mxlive = 2.9*bigW*(1.0 - (mfdead/mx)) - 0.226
+mxlive = MAX(mxlive,mx) ! Ensure mxlive is at least mx
 
 ! Moisture ratios [R(65,66)]
 
@@ -1163,6 +1156,10 @@ else
 endif
 
 rmd = swmd/(swd*mx)
+
+! Limit moisture ratios to 1.0
+rmd = MIN(rmd,1._EB)
+rml = MIN(rml,1._EB)
 
 ! Moisture damping coefficients [R(64)]
 
@@ -1213,10 +1210,6 @@ bigIr = gamma*heat*etas*etaM
 
 IF (SF%VEG_LSET_FIREBASE_TIME<0._EB) SF%VEG_LSET_FIREBASE_TIME = 756._EB/SF%VEG_LSET_SIGMA   ! Albini (Eq. 14)
 SF%BURN_DURATION = SF%VEG_LSET_FIREBASE_TIME
-
-IF (LEVEL_SET_COUPLED_FIRE) THEN
-   SF%MASS_FLUX(REACTION(1)%FUEL_SMIX_INDEX) = bigIr/heat
-ENDIF
 
 ! Rate of spread [R(52)] and the rate of spread in the absence of wind and with no slope.
 
@@ -1278,7 +1271,7 @@ REAL(EB) :: HRRPUVCUT
 LOGICAl :: FIRE_PRESENT
 
 FIRE_PRESENT = .FALSE.
-HRRPUVCUT = MIN(200._EB,20._EB/CHARACTERISTIC_CELL_SIZE)
+HRRPUVCUT = 1.E3_EB*MIN(200._EB,20._EB/CHARACTERISTIC_CELL_SIZE)
 IF (Q(BC%IIG,BC%JJG,BC%KKG)>HRRPUVCUT) FIRE_PRESENT = .TRUE.
 
 IF (STORE_FIRE_ARRIVAL) THEN

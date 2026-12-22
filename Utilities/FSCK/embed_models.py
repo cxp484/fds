@@ -11,7 +11,7 @@ def main():
     args = parser.parse_args()
     # Read all files before replacing an existing header if any model is missing.
     models = [(version, (args.model_dir / f'fsck_model_v{version}.onnx').read_bytes())
-              for version in (1, 2, 3, 4)]
+              for version in (1, 2, 3)]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.output.with_suffix('.tmp')
     with temporary.open('w') as stream:

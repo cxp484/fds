@@ -776,6 +776,7 @@ PUBLIC :: FSCK_COMPARE_NN,FSCK_COMPARE_MODEL_FILES,FSCK_COMPARE_MODEL_NAMES,FSCK
 PUBLIC :: FSCK_COMPARE_START,FSCK_COMPARE_RECORD,FSCK_EMISSION_FRACTIONS_BATCH
 PUBLIC :: FSCK_TABLE_FIXED_PRESSURE
 PUBLIC :: FSCK_NN_FIXED_PRESSURE,FSCK_COMPARE_FIXED_PRESSURES,FSCK_NN_BATCH_SIZE,FSCK_PROPERTIES_BATCH
+PUBLIC :: NN_DISTRIBUTION,NN_DISTRIBUTIONS
 INTEGER :: FSCK_NN_BATCH_SIZE=128
 ! Fixed inference pressure in bar; zero retains the actual cell pressure.
 REAL(REAL64) :: FSCK_TABLE_FIXED_PRESSURE=0._REAL64 ! bar; zero uses actual pressure
@@ -1171,7 +1172,7 @@ END SUBROUTINE NN_ERROR
 #endif
 
 ! Infer a distribution in native database units (cm^-1). The model already
-! includes preprocessing and emits ln(k). Enforce monotonicity required by afun.
+! includes preprocessing and emits ln(k). NN3 alone applies PAVA before afun.
 ! Convert only the NN input; the physical STATE and TABLE lookup are unchanged.
 REAL(REAL64) FUNCTION NN_INPUT_PRESSURE(P_PA,FIXED_BAR) RESULT(P_INPUT)
 REAL(REAL64), INTENT(IN) :: P_PA,FIXED_BAR
@@ -1230,19 +1231,13 @@ END SUBROUTINE NN_DISTRIBUTION
 SUBROUTINE REPAIR_NN_KAPPA(SESSION,K)
 TYPE(C_PTR), INTENT(IN) :: SESSION
 REAL(REAL64), INTENT(INOUT) :: K(32)
-INTEGER :: Q
 IF (NN_USES_PAVA(SESSION)==1_C_INT) THEN
    CALL PAVA_MONOTONE(K,32)
-ELSE
-   ! Identity for the monotone NN2/NN3/NN4 graphs; retain the legacy safeguard for other models.
-   DO Q=2,32
-      K(Q)=MAX(K(Q),K(Q-1))
-   ENDDO
 ENDIF
 END SUBROUTINE REPAIR_NN_KAPPA
 #endif
 
-! Ported from Utilities/NN_Models/fsck/pava.f90 to keep the solver self-contained.
+! NN3 projects the unconstrained NN1 kappa onto a nondecreasing sequence.
 subroutine pava_monotone(y, n)
   ! In-place isotonic regression (PAVA): projects y(1:n) onto the nearest
   ! (least-squares) non-decreasing sequence. Single forward pass with

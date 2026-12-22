@@ -90,6 +90,7 @@ SMV/for_bundle/uploads
 Manuals/*/SCRIPT_FIGURES/*/*.pdf
 Manuals/*/SCRIPT_FIGURES/*/*.tex
 Manuals/*/SCRIPT_FIGURES/*/*.csv
+!Manuals/FDS_Validation_Guide/SCRIPT_FIGURES/Scatterplots/validation_scatterplot_output_baseline.csv
 Manuals/*/SCRIPT_FIGURES/*.pdf
 Manuals/*/SCRIPT_FIGURES/*.tex
 Manuals/*/SCRIPT_FIGURES/*.png
@@ -116,3 +117,10 @@ Build/cmakeb/
 
 # Generated embedded FSCK models
 fsck_embedded_models.h
+
+# Local backup of the original FSCK models; keep it outside commits.
+/Utilities/NN_Models/FSCK_models_before_three_variants_*.tar.gz
+
+# Local FM Burner case backups.
+/Validation/FM_Burner/FM_Burner_cases_before_run_matrix_*.tar.gz
+/Validation/FM_Burner/NN_Batch_Logs/
