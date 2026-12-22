@@ -1,9 +1,9 @@
-&HEAD CHID='FM_15cm_Burner_C2H4_20p9_2cm_NN_noPlnk', TITLE='FM 15 cm ethylene burner'/
+&HEAD CHID='FM_15cm_Burner_C2H4_20p9_2cm_NN_B128', TITLE='FM 15 cm ethylene burner'/
 
 &MULT ID='m1', DX=0.30,DY=0.30,DZ=0.30, I_UPPER=3,J_UPPER=3,K_UPPER=5 / 96 mesh
 &MESH IJK=15,15,15, XB=-0.6,-0.3,-0.6,-0.3,-0.36,-0.06, MULT_ID='m1' /
 
-&TIME T_END=40. /
+&TIME T_END=20. /
 
 &DUMP DT_HRR=0.5 /
 
