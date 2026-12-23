@@ -18,8 +18,11 @@ NN1 and NN3 use `log10(fv+1e-8)`. All preprocessing is already in the ONNX
 models. Each graph accepts raw `[P,xCO2,xH2O,xCO,fv,Tgas,Tplanck]` float32
 inputs and returns 32 values of ln(kappa in cm^-1).
 
-FDS exponentiates the graph output. NN1 is left completely unconstrained: no
-PAVA, sorting, or running maximum is applied. NN2's output is monotonic by
+FDS exponentiates the graph output. NN1 is unconstrained by default. Set
+`FSCK_NN_RUNNING_MAX=.TRUE.` on `&RADI` to replace each native kappa value
+with the maximum of itself and all preceding values before AFUN and quadrature
+interpolation. This applies to gas, boundary, scalar, and batched spectra.
+NN2's output is monotonic by
 construction. NN3 applies PAVA independently to each reference/source spectrum,
 after exponentiation and before AFUN or quadrature interpolation. PAVA finds
 the nearest nondecreasing physical-kappa sequence in equal-weight least squares;
@@ -142,6 +145,25 @@ and after model-specific correction; raw NN1 and raw NN3 should agree at the
 same state and pressure. NN3 corrected columns include PAVA.
 
 ## Verification
+
+Check the optional NN1 running maximum against an independent NumPy calculation:
+
+```sh
+cmake --build /tmp/fds-fsck-build --target fsck_probe_models
+python3 Utilities/FSCK/check_running_max.py /tmp/fds-fsck-build/fsck_probe_models
+```
+
+FSCK runtime property errors report the failing MPI rank, mesh, simulation time,
+and calculation stage. Multi-rank runs abort immediately after the diagnostic
+so other ranks cannot wait indefinitely for a missing KBA message. Invalid
+fractions are reported even when the optional running-maximum correction is used.
+
+Check an invalid gas state on rank 1 with:
+
+```sh
+python3 Utilities/FSCK/check_runtime_error.py /tmp/fds-fsck-build/fds \
+  --output-dir /tmp/fsck-runtime-error
+```
 
 Build the property probes:
 
